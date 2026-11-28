@@ -16,6 +16,8 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -511,6 +513,133 @@ func TestConfig(t *testing.T) {
 			}
 			if tc.credExpect.Token != cred.Token {
 				t.Errorf("cred token field mismatch, expected %s, found %s", tc.credExpect.Token, cred.Token)
+			}
+		})
+	}
+}
+
+func TestHostMerge(t *testing.T) {
+	l := slog.New(slog.DiscardHandler)
+	emptyHost := Host{}
+	userPassHost := Host{
+		Name: "registry.example.org",
+		User: "test",
+		Pass: "test",
+	}
+	tokenHost := Host{
+		Name:  "registry.example.org",
+		Token: "token",
+	}
+	credHelperHost := Host{
+		Name:       "registry.example.org",
+		CredHelper: "docker-credential-test",
+	}
+	tt := []struct {
+		name       string
+		host       Host
+		newHost    Host
+		hostExpect Host
+		errExpect  error
+	}{
+		{
+			name:       "empty-to-pass",
+			host:       emptyHost,
+			newHost:    userPassHost,
+			hostExpect: userPassHost,
+		},
+		{
+			name:       "pass-to-helper",
+			host:       userPassHost,
+			newHost:    credHelperHost,
+			hostExpect: credHelperHost,
+		},
+		{
+			name:       "token-to-helper",
+			host:       tokenHost,
+			newHost:    credHelperHost,
+			hostExpect: credHelperHost,
+		},
+		{
+			name:       "helper-to-token",
+			host:       credHelperHost,
+			newHost:    tokenHost,
+			hostExpect: tokenHost,
+		},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.host.Merge(tc.newHost, l)
+			if tc.errExpect != nil {
+				if !errors.Is(err, tc.errExpect) {
+					t.Errorf("expected error %v, received %v", tc.errExpect, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("received error %v", err)
+			}
+			// check each field
+			if tc.host.TLS != tc.hostExpect.TLS {
+				expect, _ := tc.hostExpect.TLS.MarshalText()
+				found, _ := tc.host.TLS.MarshalText()
+				t.Errorf("tls field mismatch, expected %s, found %s", expect, found)
+			}
+			if tc.host.RegCert != tc.hostExpect.RegCert {
+				t.Errorf("regCert field mismatch, expected %s, found %s", tc.hostExpect.RegCert, tc.host.RegCert)
+			}
+			if tc.host.ClientCert != tc.hostExpect.ClientCert {
+				t.Errorf("clientCert field mismatch, expected %s, found %s", tc.hostExpect.ClientCert, tc.host.ClientCert)
+			}
+			if tc.host.ClientKey != tc.hostExpect.ClientKey {
+				t.Errorf("clientKey field mismatch, expected %s, found %s", tc.hostExpect.ClientKey, tc.host.ClientKey)
+			}
+			if tc.host.Hostname != tc.hostExpect.Hostname {
+				t.Errorf("hostname field mismatch, expected %s, found %s", tc.hostExpect.Hostname, tc.host.Hostname)
+			}
+			if tc.host.User != tc.hostExpect.User {
+				t.Errorf("user field mismatch, expected %s, found %s", tc.hostExpect.User, tc.host.User)
+			}
+			if tc.host.Pass != tc.hostExpect.Pass {
+				t.Errorf("pass field mismatch, expected %s, found %s", tc.hostExpect.Pass, tc.host.Pass)
+			}
+			if tc.host.Token != tc.hostExpect.Token {
+				t.Errorf("token field mismatch, expected %s, found %s", tc.hostExpect.Token, tc.host.Token)
+			}
+			if tc.host.CredHelper != tc.hostExpect.CredHelper {
+				t.Errorf("credHelper field mismatch, expected %s, found %s", tc.hostExpect.CredHelper, tc.host.CredHelper)
+			}
+			if tc.host.CredExpire != tc.hostExpect.CredExpire {
+				t.Errorf("credExCredExpire field mismatch, expected %s, found %s", time.Duration(tc.hostExpect.CredExpire).String(), time.Duration(tc.host.CredExpire).String())
+			}
+			if tc.host.PathPrefix != tc.hostExpect.PathPrefix {
+				t.Errorf("pathPrefix field mismatch, expected %s, found %s", tc.hostExpect.PathPrefix, tc.host.PathPrefix)
+			}
+			if tc.host.Priority != tc.hostExpect.Priority {
+				t.Errorf("priority field mismatch, expected %d, found %d", tc.hostExpect.Priority, tc.host.Priority)
+			}
+			if tc.host.BlobChunk != tc.hostExpect.BlobChunk {
+				t.Errorf("blobChunk field mismatch, expected %d, found %d", tc.hostExpect.BlobChunk, tc.host.BlobChunk)
+			}
+			if tc.host.BlobMax != tc.hostExpect.BlobMax {
+				t.Errorf("blobMax field mismatch, expected %d, found %d", tc.hostExpect.BlobMax, tc.host.BlobMax)
+			}
+			if len(tc.host.Mirrors) != len(tc.hostExpect.Mirrors) {
+				t.Errorf("mirrors length mismatch, expected %v, found %v", tc.hostExpect.Mirrors, tc.host.Mirrors)
+			} else {
+				for i := range tc.host.Mirrors {
+					if tc.host.Mirrors[i] != tc.hostExpect.Mirrors[i] {
+						t.Errorf("mirrors field %d mismatch, expected %s, found %s", i, tc.hostExpect.Mirrors[i], tc.host.Mirrors[i])
+					}
+				}
+			}
+			if len(tc.host.APIOpts) != len(tc.hostExpect.APIOpts) {
+				t.Errorf("apiOpts length mismatch, expected %v, found %v", tc.hostExpect.APIOpts, tc.host.APIOpts)
+			} else {
+				for i := range tc.host.APIOpts {
+					if tc.host.APIOpts[i] != tc.hostExpect.APIOpts[i] {
+						t.Errorf("apiOpts field %s mismatch, expected %s, found %s", i, tc.hostExpect.APIOpts[i], tc.host.APIOpts[i])
+					}
+				}
 			}
 		})
 	}
