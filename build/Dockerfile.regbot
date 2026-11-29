@@ -15,9 +15,14 @@ WORKDIR /src
 
 FROM golang AS build
 COPY go.* /src/
-RUN go mod download
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} GOAMD64=${TARGETVARIANT} \
+    go mod download
 COPY . /src/
-RUN make bin/regbot
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} GOAMD64=${TARGETVARIANT} \
+    make bin/regbot
 
 FROM build AS debug
 RUN addgroup -g 1000 appuser \
@@ -30,16 +35,19 @@ CMD [ "/src/bin/regbot" ]
 FROM golang AS docker-cred-ecr-login
 ARG TARGETOS
 ARG TARGETARCH
+ARG TARGETVARIANT
 ARG ECR_HELPER_VER
-RUN CGO_ENABLED=0 go install -trimpath -ldflags=-buildid= github.com/awslabs/amazon-ecr-credential-helper/ecr-login/cli/docker-credential-ecr-login@${ECR_HELPER_VER} \
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} GOAMD64=${TARGETVARIANT} CGO_ENABLED=0 \
+    go install -trimpath -ldflags=-buildid= github.com/awslabs/amazon-ecr-credential-helper/ecr-login/cli/docker-credential-ecr-login@${ECR_HELPER_VER} \
  && ( cp "${GOPATH}/bin/docker-credential-ecr-login" /usr/local/bin/docker-credential-ecr-login \
    || cp "${GOPATH}/bin/${TARGETOS}_${TARGETARCH}/docker-credential-ecr-login" /usr/local/bin/docker-credential-ecr-login )
 
 FROM golang AS docker-cred-gcr
 ARG TARGETOS
 ARG TARGETARCH
+ARG TARGETVARIANT
 ARG GCR_HELPER_VER
-RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} CGO_ENABLED=0 \
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOARM=${TARGETVARIANT#v} GOAMD64=${TARGETVARIANT} CGO_ENABLED=0 \
     go install -trimpath -ldflags="-buildid= -s -w" \
       github.com/GoogleCloudPlatform/docker-credential-gcr/v2@${GCR_HELPER_VER} \
  && ( cp "${GOPATH}/bin/docker-credential-gcr" /usr/local/bin/docker-credential-gcr \
