@@ -90,7 +90,7 @@ regctl image digest --host reg=localhost:5000,tls=disabled localhost:5000/repo:v
 	})
 	cmd.PersistentFlags().StringArrayVar(&rOpts.logopts, "logopt", []string{}, "Log options")
 	_ = cmd.RegisterFlagCompletionFunc("logopt", completeArgNone)
-	cmd.PersistentFlags().StringArrayVar(&rOpts.hosts, "host", []string{}, "Registry hosts to add (reg=registry,user=username,pass=password,tls=enabled)")
+	cmd.PersistentFlags().StringArrayVar(&rOpts.hosts, "host", []string{}, "Registry hosts to add (reg=registry,user=username,pass=password,tls=enabled,hostname=host)")
 	_ = cmd.RegisterFlagCompletionFunc("host", completeArgNone)
 	cmd.PersistentFlags().StringVarP(&rOpts.userAgent, "user-agent", "", "", "Override user agent")
 	_ = cmd.RegisterFlagCompletionFunc("user-agent", completeArgNone)
@@ -214,9 +214,10 @@ func (opts *rootOpts) newRegClient() *regclient.RegClient {
 				slog.String("err", err.Error()))
 		}
 		host := config.Host{
-			Name: hKV["reg"],
-			User: hKV["user"],
-			Pass: hKV["pass"],
+			Name:     hKV["reg"],
+			User:     hKV["user"],
+			Pass:     hKV["pass"],
+			Hostname: hKV["hostname"],
 		}
 		if hKV["tls"] != "" {
 			var hostTLS config.TLSConf
