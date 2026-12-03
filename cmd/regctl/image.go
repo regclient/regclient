@@ -1586,6 +1586,7 @@ func (opts *imageOpts) runImageGetFile(cmd *cobra.Command, args []string) error 
 		if err != nil {
 			return fmt.Errorf("could not convert layer %d to tar reader: %w", i, err)
 		}
+		defer btr.Close()
 		th, rdr, err := btr.ReadFile(filename)
 		if err != nil {
 			if errors.Is(err, errs.ErrFileNotFound) {
@@ -1608,20 +1609,24 @@ func (opts *imageOpts) runImageGetFile(cmd *cobra.Command, args []string) error 
 				Header: th,
 				Reader: rdr,
 			}
-			return template.Writer(cmd.OutOrStdout(), opts.format, data)
-		}
-		var w io.Writer
-		if len(args) < 3 {
-			w = cmd.OutOrStdout()
-		} else {
-			w, err = os.Create(args[2])
+			err = template.Writer(cmd.OutOrStdout(), opts.format, data)
 			if err != nil {
 				return err
 			}
-		}
-		_, err = io.Copy(w, rdr)
-		if err != nil {
-			return err
+		} else {
+			var w io.Writer
+			if len(args) < 3 {
+				w = cmd.OutOrStdout()
+			} else {
+				w, err = os.Create(args[2])
+				if err != nil {
+					return err
+				}
+			}
+			_, err = io.Copy(w, rdr)
+			if err != nil {
+				return err
+			}
 		}
 		if err := btr.Close(); err != nil {
 			return err

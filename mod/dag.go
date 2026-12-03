@@ -273,7 +273,11 @@ func dagPut(ctx context.Context, rc *regclient.RegClient, mc dagConfig, rSrc, rT
 					return err
 				}
 				bBytes, err := io.ReadAll(br)
-				_ = br.Close()
+				if err != nil {
+					_ = br.Close()
+					return err
+				}
+				err = br.Close()
 				if err != nil {
 					return err
 				}
@@ -387,7 +391,11 @@ func dagPut(ctx context.Context, rc *regclient.RegClient, mc dagConfig, rSrc, rT
 					return err
 				}
 				cBytes, err = io.ReadAll(cRdr)
-				_ = cRdr.Close()
+				if err != nil {
+					_ = cRdr.Close()
+					return err
+				}
+				err = cRdr.Close()
 				if err != nil {
 					return err
 				}

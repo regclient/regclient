@@ -492,7 +492,15 @@ func (opts *blopOpts) runBlobGet(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	return template.Writer(cmd.OutOrStdout(), opts.format, blob)
+	err = template.Writer(cmd.OutOrStdout(), opts.format, blob)
+	if err != nil {
+		return err
+	}
+	err = blob.Close()
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (opts *blopOpts) runBlobGetFile(cmd *cobra.Command, args []string) error {

@@ -40,7 +40,7 @@ func TestBlob(t *testing.T) {
 
 	t.Run("Get", func(t *testing.T) {
 		// run a get request
-		out, err := cobraTest(t, nil, "blob", "get", "--format", "{{printPretty .}}", repo, digBaseA)
+		out, err := cobraTest(t, nil, "blob", "get", repo, digBaseA)
 		if err != nil {
 			t.Fatalf("failed to blob get: %v", err)
 		}
