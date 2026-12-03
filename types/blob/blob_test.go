@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 
@@ -105,14 +106,15 @@ var (
 func TestCommon(t *testing.T) {
 	// create test list
 	tt := []struct {
-		name     string
-		opts     []Opts
-		eBytes   []byte
-		eDigest  digest.Digest
-		eHeaders http.Header
-		eLen     int64
-		eMT      string
-		eErr     error
+		name      string
+		opts      []Opts
+		eBytes    []byte
+		eDigest   digest.Digest
+		eHeaders  http.Header
+		eLen      int64
+		eMT       string
+		eReadErr  error
+		eCloseErr error
 	}{
 		{
 			name: "empty",
@@ -139,6 +141,19 @@ func TestCommon(t *testing.T) {
 			eDigest: exDigest,
 			eLen:    exLen,
 			eMT:     exMT,
+		},
+		{
+			name: "digest-only",
+			opts: []Opts{
+				WithReader(bytes.NewReader(exBlob)),
+				WithDesc(descriptor.Descriptor{
+					Digest: exDigest,
+				}),
+				WithRef(exRef),
+			},
+			eBytes:  exBlob,
+			eDigest: exDigest,
+			eLen:    exLen,
 		},
 		{
 			name: "headers",
@@ -177,7 +192,7 @@ func TestCommon(t *testing.T) {
 			eHeaders: exHeadersShort,
 			eLen:     exLen,
 			eMT:      exMT,
-			eErr:     errs.ErrSizeLimitExceeded,
+			eReadErr: errs.ErrSizeLimitExceeded,
 		},
 		{
 			name: "short read",
@@ -186,12 +201,11 @@ func TestCommon(t *testing.T) {
 				WithHeader(exHeadersLong),
 				WithRef(exRef),
 			},
-			eBytes:   exBlob,
-			eDigest:  exDigest,
-			eHeaders: exHeadersLong,
-			eLen:     exLen,
-			eMT:      exMT,
-			eErr:     errs.ErrShortRead,
+			eBytes:    exBlob,
+			eDigest:   exDigest,
+			eHeaders:  exHeadersLong,
+			eMT:       exMT,
+			eCloseErr: errs.ErrShortRead,
 		},
 	}
 	for _, tc := range tt {
@@ -199,11 +213,11 @@ func TestCommon(t *testing.T) {
 			b := NewReader(tc.opts...)
 			if len(tc.eBytes) > 0 {
 				bb, err := b.RawBody()
-				if tc.eErr != nil {
+				if tc.eReadErr != nil {
 					if err == nil {
 						t.Errorf("read did not fail")
-					} else if err.Error() != tc.eErr.Error() && !errors.Is(err, tc.eErr) {
-						t.Errorf("unexpected error, expected %v, received %v", tc.eErr, err)
+					} else if err.Error() != tc.eReadErr.Error() && !errors.Is(err, tc.eReadErr) {
+						t.Errorf("unexpected error, expected %v, received %v", tc.eReadErr, err)
 					}
 					return
 				}
@@ -213,6 +227,12 @@ func TestCommon(t *testing.T) {
 				if !bytes.Equal(bb, tc.eBytes) {
 					t.Errorf("rawbody, expected %s, received %s", string(tc.eBytes), string(bb))
 				}
+			}
+			err := b.Close()
+			if tc.eCloseErr != nil && !errors.Is(err, tc.eCloseErr) {
+				t.Errorf("unexpected close error, expected %v, received %v", tc.eCloseErr, err)
+			} else if tc.eCloseErr == nil && err != nil {
+				t.Errorf("close failed: %v", err)
 			}
 			if tc.eDigest != "" && b.GetDescriptor().Digest != tc.eDigest {
 				t.Errorf("digest, expected %s, received %s", tc.eDigest, b.GetDescriptor().Digest)
@@ -228,14 +248,10 @@ func TestCommon(t *testing.T) {
 				for k, v := range tc.eHeaders {
 					if _, ok := bHeader[k]; !ok {
 						t.Errorf("missing header: %s", k)
-					} else if !cmpSliceString(v, bHeader[k]) {
+					} else if !slices.Equal(v, bHeader[k]) {
 						t.Errorf("header mismatch for key %s, expected %v, received %v", k, v, bHeader[k])
 					}
 				}
-			}
-			err := b.Close()
-			if err != nil {
-				t.Errorf("failed closing blob: %v", err)
 			}
 		})
 	}
@@ -433,6 +449,62 @@ func TestReader(t *testing.T) {
 		if !bytes.Equal(exBlob, bb) {
 			t.Errorf("config bytes, expected %s, received %s", string(exBlob), string(bb))
 		}
+		err = b.Close()
+		if err != nil {
+			t.Errorf("failed to close reader: %v", err)
+		}
+		if b.desc.Digest != exDigest {
+			t.Errorf("digest mismatch, expected %s, received %s", exDigest.String(), b.desc.Digest.String())
+		}
+	})
+	t.Run("verify-digest", func(t *testing.T) {
+		// create blob
+		b := NewReader(
+			WithReader(bytes.NewReader(exBlob)),
+			WithDesc(descriptor.Descriptor{
+				MediaType: mediatype.OCI1Layer,
+				Digest:    exDigest,
+				Size:      exLen,
+			}),
+		)
+		// test RawBytes on blob 3
+		bb, err := b.RawBody()
+		if err != nil {
+			t.Fatalf("rawbody: %v", err)
+		}
+		if !bytes.Equal(exBlob, bb) {
+			t.Errorf("config bytes, expected %s, received %s", string(exBlob), string(bb))
+		}
+		err = b.Close()
+		if err != nil {
+			t.Errorf("failed to close reader: %v", err)
+		}
+		if b.desc.Digest != exDigest {
+			t.Errorf("digest mismatch, expected %s, received %s", exDigest.String(), b.desc.Digest.String())
+		}
+	})
+	t.Run("invalid-digest", func(t *testing.T) {
+		// create blob
+		b := NewReader(
+			WithReader(bytes.NewReader(exBlob)),
+			WithDesc(descriptor.Descriptor{
+				MediaType: mediatype.OCI1Layer,
+				Digest:    digest.FromString("bad digest"),
+				Size:      exLen,
+			}),
+		)
+		// test RawBytes on blob 3
+		bb, err := b.RawBody()
+		if err != nil {
+			t.Fatalf("rawbody: %v", err)
+		}
+		if !bytes.Equal(exBlob, bb) {
+			t.Errorf("config bytes, expected %s, received %s", string(exBlob), string(bb))
+		}
+		err = b.Close()
+		if !errors.Is(err, errs.ErrDigestMismatch) {
+			t.Errorf("close reader expected %v, received %v", errs.ErrDigestMismatch, err)
+		}
 	})
 }
 
@@ -575,7 +647,7 @@ func TestTarReader(t *testing.T) {
 	tt := []struct {
 		name     string
 		opts     []Opts
-		errClose bool
+		errClose error
 	}{
 		{
 			name: "no desc",
@@ -600,6 +672,7 @@ func TestTarReader(t *testing.T) {
 					Digest:    digest.FromString("bad digest"),
 				}),
 			},
+			errClose: errs.ErrDigestMismatch,
 		},
 	}
 
@@ -635,81 +708,108 @@ func TestTarReader(t *testing.T) {
 				}
 			}
 			err = btr.Close()
-			if !tc.errClose && err != nil {
-				t.Errorf("failed to close tar reader: %v", err)
-			} else if tc.errClose && err == nil {
-				t.Errorf("close did not fail")
+			if tc.errClose != nil && !errors.Is(err, tc.errClose) {
+				t.Errorf("close expected %v, received %v", tc.errClose, err)
+			}
+			if tc.errClose == nil && err != nil {
+				t.Errorf("close failed: %v", err)
 			}
 		})
 	}
 }
 
 func TestReadFile(t *testing.T) {
-	tt := []struct {
-		name      string
-		filename  string
-		content   string
-		expectErr error
-	}{
-		{
-			name:     "layer1",
-			filename: "layer1.txt",
-			content:  "1\n",
-		},
-		{
-			name:     "layer1 absolute",
-			filename: "/layer1.txt",
-			content:  "1\n",
-		},
-		{
-			name:      "layer2",
-			filename:  "layer2.txt",
-			expectErr: errs.ErrFileDeleted,
-		},
-		{
-			name:     "layer3",
-			filename: "layer3.txt",
-			content:  "3\n",
-		},
-		{
-			name:      "opaque dir",
-			filename:  "exdir/test.txt",
-			expectErr: errs.ErrFileDeleted,
-		},
-		{
-			name:      "missing",
-			filename:  "missing.txt",
-			expectErr: errs.ErrFileNotFound,
-		},
-		{
-			name:      "invalid",
-			filename:  ".wh.filename.txt",
-			expectErr: fmt.Errorf(".wh. prefix is reserved for whiteout files"),
-		},
-	}
 	fileBytes, err := os.ReadFile(fileLayerWH)
 	if err != nil {
 		t.Fatalf("failed to open test data: %v", err)
 	}
 	blobDigest := digest.FromBytes(fileBytes)
+	badDigest := digest.FromString("bad digest")
+	tt := []struct {
+		name     string
+		dig      digest.Digest
+		filename string
+		content  string
+		errRead  error
+		errClose error
+	}{
+		{
+			name:     "layer1",
+			dig:      blobDigest,
+			filename: "layer1.txt",
+			content:  "1\n",
+		},
+		{
+			name:     "bad-digest-layer1",
+			dig:      badDigest,
+			filename: "layer1.txt",
+			content:  "1\n",
+			errClose: errs.ErrDigestMismatch,
+		},
+		{
+			name:     "layer1 absolute",
+			dig:      blobDigest,
+			filename: "/layer1.txt",
+			content:  "1\n",
+		},
+		{
+			name:     "layer2",
+			dig:      blobDigest,
+			filename: "layer2.txt",
+			errRead:  errs.ErrFileDeleted,
+		},
+		{
+			name:     "layer3",
+			dig:      blobDigest,
+			filename: "layer3.txt",
+			content:  "3\n",
+		},
+		{
+			name:     "opaque dir",
+			dig:      blobDigest,
+			filename: "exdir/test.txt",
+			errRead:  errs.ErrFileDeleted,
+		},
+		{
+			name:     "missing",
+			dig:      blobDigest,
+			filename: "missing.txt",
+			errRead:  errs.ErrFileNotFound,
+		},
+		{
+			name:     "bad-digest-missing",
+			dig:      badDigest,
+			filename: "missing.txt",
+			errRead:  errs.ErrFileNotFound,
+			errClose: errs.ErrDigestMismatch,
+		},
+		{
+			name:     "invalid",
+			dig:      blobDigest,
+			filename: ".wh.filename.txt",
+			errRead:  fmt.Errorf(".wh. prefix is reserved for whiteout files"),
+		},
+	}
 	for _, tc := range tt {
 		t.Run(tc.name, func(t *testing.T) {
 			fh, err := os.Open(fileLayerWH)
 			if err != nil {
 				t.Fatalf("failed to open test data: %v", err)
 			}
-			btr := NewTarReader(WithReader(fh), WithDesc(descriptor.Descriptor{Size: int64(len(fileBytes)), Digest: blobDigest, MediaType: mediatype.OCI1Layer}))
-			defer btr.Close()
+			btr := NewTarReader(WithReader(fh), WithDesc(descriptor.Descriptor{Size: int64(len(fileBytes)), Digest: tc.dig, MediaType: mediatype.OCI1Layer}))
 			th, rdr, err := btr.ReadFile(tc.filename)
-			if tc.expectErr != nil {
+			if tc.errRead != nil {
 				if err == nil {
 					t.Errorf("ReadFile did not fail")
-				} else if !errors.Is(err, tc.expectErr) && err.Error() != tc.expectErr.Error() {
-					t.Errorf("unexpected error, expected %v, received %v", tc.expectErr, err)
+				} else if !errors.Is(err, tc.errRead) && err.Error() != tc.errRead.Error() {
+					t.Errorf("unexpected read error, expected %v, received %v", tc.errRead, err)
 				}
 				err = btr.Close()
-				if err != nil {
-					t.Errorf("failed to close tar reader: %v", err)
+				if tc.errClose != nil && !errors.Is(err, tc.errClose) {
+					t.Errorf("close expected %v, received %v", tc.errClose, err)
+				}
+				if tc.errClose == nil && err != nil {
+					t.Errorf("close tar reader failed: %v", err)
 				}
 				return
 			}
@@ -730,34 +830,12 @@ func TestReadFile(t *testing.T) {
 				t.Errorf("file content mismatch: expected %s, received %s", tc.content, string(content))
 			}
 			err = btr.Close()
-			if err != nil {
-				t.Errorf("failed to close tar reader: %v", err)
+			if tc.errClose != nil && !errors.Is(err, tc.errClose) {
+				t.Errorf("close expected %v, received %v", tc.errClose, err)
+			}
+			if tc.errClose == nil && err != nil {
+				t.Errorf("close tar reader failed: %v", err)
 			}
 		})
 	}
-	t.Run("bad digest", func(t *testing.T) {
-		fh, err := os.Open(fileLayerWH)
-		if err != nil {
-			t.Fatalf("failed to open test data: %v", err)
-		}
-		btr := NewTarReader(WithReader(fh), WithDesc(descriptor.Descriptor{Size: int64(len(fileBytes)), Digest: digest.FromString("bad digest"), MediaType: mediatype.OCI1Layer}))
-		_, _, err = btr.ReadFile("missing.txt")
-		if err == nil {
-			t.Errorf("ReadFile did not fail")
-		} else if !errors.Is(err, errs.ErrDigestMismatch) {
-			t.Errorf("unexpected error, expected %v, received %v", errs.ErrDigestMismatch, err)
-		}
-	})
-}
-
-func cmpSliceString(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

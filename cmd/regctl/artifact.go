@@ -463,6 +463,9 @@ func (opts *artifactOpts) runArtifactGet(cmd *cobra.Command, args []string) erro
 				return err
 			}
 		}
+		if err := rdr.Close(); err != nil {
+			return err
+		}
 		if opts.getConfig {
 			// do not return layer contents if request is only for a config
 			return nil
@@ -561,6 +564,9 @@ func (opts *artifactOpts) runArtifactGet(cmd *cobra.Command, args []string) erro
 						return err
 					}
 				}
+				if err := rdr.Close(); err != nil {
+					return err
+				}
 				return nil
 			}()
 			if err != nil {
@@ -578,9 +584,12 @@ func (opts *artifactOpts) runArtifactGet(cmd *cobra.Command, args []string) erro
 		if err != nil {
 			return err
 		}
-		defer rdr.Close()
 		_, err = io.Copy(cmd.OutOrStdout(), rdr)
 		if err != nil {
+			_ = rdr.Close()
+			return err
+		}
+		if err := rdr.Close(); err != nil {
 			return err
 		}
 	}
