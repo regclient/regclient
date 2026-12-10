@@ -53,7 +53,7 @@ MARKDOWN_LINT_VER?=v0.24.2
 GOFUMPT_VER?=v0.12.0
 GOMAJOR_VER?=v0.15.0
 GOSEC_VER?=v2.30.0
-GO_VULNCHECK_VER?=v1.10.0
+GO_VULNCHECK_VER?=v1.11.0
 OSV_SCANNER_VER?=v2.7.1
 SYFT?=$(shell command -v syft 2>/dev/null)
 SYFT_CMD_VER:=$(shell [ -x "$(SYFT)" ] && echo "v$$($(SYFT) version | awk '/^Version: / {print $$2}')" || echo "0")
@@ -66,8 +66,8 @@ ifneq "$(SYFT_CMD_VER)" "$(SYFT_VERSION)"
 		$(SYFT_CONTAINER)
 endif
 STATICCHECK_VER?=v0.8.2
-CI_DISTRIBUTION_VER?=3.1.2
-CI_ZOT_VER?=v2.1.23
+CI_DISTRIBUTION_VER?=3.1.4
+CI_ZOT_VER?=v2.1.24
 
 .PHONY: .FORCE
 .FORCE:

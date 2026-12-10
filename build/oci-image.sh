@@ -21,7 +21,7 @@ base_name=""
 release="scratch"
 push_tags=""
 ALPINE_NAME="alpine:3"
-ALPINE_DIGEST="sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf" # 3.24.4
+ALPINE_DIGEST="sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc" # 3.25.0
 
 # CLI options to override image, platform, base digest, and comma separated list of tags to push
 opt_c=0

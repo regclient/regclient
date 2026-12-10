@@ -44,7 +44,7 @@ jobs:
 
     env:
       ALPINE_NAME: "alpine:3"
-      ALPINE_DIGEST: "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf" # 3.24.4
+      ALPINE_DIGEST: "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc" # 3.25.0
       RELEASE_GO_VER: "1.27"
 
     steps:
@@ -159,7 +159,7 @@ jobs:
     
     # Dogfooding, use regctl to modify regclient images to improve reproducibility
     - name: Install regctl
-      uses: regclient/actions/regctl-installer@dd58ad94f76adb73d8ac1bf75ed25f01545d5b32 # main
+      uses: regclient/actions/regctl-installer@1516fd3e2a1a415d6617e139f0b07a490db3bd9c # main
       if: github.event_name != 'pull_request' && github.repository_owner == 'regclient'
       with:
         release: main
