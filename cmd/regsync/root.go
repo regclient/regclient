@@ -81,6 +81,15 @@ type rootOpts struct {
 	throttle   *pqueue.Queue[throttle]
 }
 
+type processStats struct {
+	Repositories int
+	Images       int
+	Manifests    int
+	Blobs        int
+	Bytes        int64
+	SkippedBytes int64
+}
+
 func NewRootCmd() (*cobra.Command, *rootOpts) {
 	opts := rootOpts{}
 	cmd := &cobra.Command{
@@ -93,7 +102,7 @@ More details at <https://github.com/regclient/regclient>`,
 		PersistentPreRunE: opts.rootPreRun,
 	}
 	cmd.PersistentFlags().StringVarP(&opts.verbosity, "verbosity", "v", slog.LevelInfo.String(), "Log level (trace, debug, info, warn, error)")
-	cmd.PersistentFlags().StringArrayVar(&opts.logopts, "logopt", []string{}, "Log options")
+	cmd.PersistentFlags().StringArrayVar(&opts.logopts, "logopt", []string{}, "Log options (json, stdout)")
 
 	serverCmd := &cobra.Command{
 		Use:   "server",
@@ -180,15 +189,21 @@ func (opts *rootOpts) rootPreRun(cmd *cobra.Command, args []string) error {
 		}
 	}
 	formatJSON := false
+	writer := cmd.ErrOrStderr()
 	for _, opt := range opts.logopts {
-		if opt == "json" {
+		switch opt {
+		case "json":
 			formatJSON = true
+		case "stdout":
+			writer = cmd.OutOrStdout()
+		default:
+			return fmt.Errorf("unknown logopt setting %s", opt)
 		}
 	}
 	if formatJSON {
-		opts.log = slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: lvl}))
+		opts.log = slog.New(slog.NewJSONHandler(writer, &slog.HandlerOptions{Level: lvl}))
 	} else {
-		opts.log = slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: lvl}))
+		opts.log = slog.New(slog.NewTextHandler(writer, &slog.HandlerOptions{Level: lvl}))
 	}
 	return nil
 }
@@ -441,29 +456,27 @@ func (opts *rootOpts) loadConf() error {
 
 // process a sync step
 func (opts *rootOpts) process(ctx context.Context, s ConfigSync, action actionType) error {
+	opts.log.Info("Sync started", "type", s.Type, "source", s.Source, "target", s.Target)
+	stats := &processStats{}
+	var err error
 	switch s.Type {
 	case "registry":
-		if err := opts.processRegistry(ctx, s, s.Source, s.Target, action); err != nil {
-			return err
-		}
+		err = opts.processRegistry(ctx, s, s.Source, s.Target, action, stats)
 	case "repository":
-		if err := opts.processRepo(ctx, s, s.Source, s.Target, action); err != nil {
-			return err
-		}
+		err = opts.processRepo(ctx, s, s.Source, s.Target, action, stats)
 	case "image":
-		if err := opts.processImage(ctx, s, s.Source, s.Target, action); err != nil {
-			return err
-		}
+		err = opts.processImage(ctx, s, s.Source, s.Target, action, stats)
 	default:
 		opts.log.Error("Type not recognized, must be one of: registry, repository, or image",
 			slog.Any("step", s),
 			slog.String("type", s.Type))
-		return ErrInvalidInput
+		err = ErrInvalidInput
 	}
-	return nil
+	opts.log.Info("Sync finished", "type", s.Type, "source", s.Source, "target", s.Target, "error", err, "stats", *stats)
+	return err
 }
 
-func (opts *rootOpts) processRegistry(ctx context.Context, s ConfigSync, src, tgt string, action actionType) error {
+func (opts *rootOpts) processRegistry(ctx context.Context, s ConfigSync, src, tgt string, action actionType, stats *processStats) error {
 	last := ""
 	errs := []error{}
 	// loop through pages of the _catalog response
@@ -501,7 +514,7 @@ func (opts *rootOpts) processRegistry(ctx context.Context, s ConfigSync, src, tg
 			return err
 		}
 		for _, repo := range sRepoList {
-			if err := opts.processRepo(ctx, s, fmt.Sprintf("%s/%s", src, repo), fmt.Sprintf("%s/%s", tgt, repo), action); err != nil {
+			if err := opts.processRepo(ctx, s, fmt.Sprintf("%s/%s", src, repo), fmt.Sprintf("%s/%s", tgt, repo), action, stats); err != nil {
 				errs = append(errs, err)
 				if opts.abortOnErr {
 					break
@@ -515,7 +528,7 @@ func (opts *rootOpts) processRegistry(ctx context.Context, s ConfigSync, src, tg
 	return errors.Join(errs...)
 }
 
-func (opts *rootOpts) processRepo(ctx context.Context, s ConfigSync, src, tgt string, action actionType) error {
+func (opts *rootOpts) processRepo(ctx context.Context, s ConfigSync, src, tgt string, action actionType, stats *processStats) error {
 	sRepoRef, err := ref.New(src)
 	if err != nil {
 		opts.log.Error("Failed parsing source",
@@ -626,17 +639,18 @@ func (opts *rootOpts) processRepo(ctx context.Context, s ConfigSync, src, tgt st
 	}
 	errs := []error{}
 	for _, tag := range sTagsFiltered {
-		if err := opts.processImage(ctx, s, fmt.Sprintf("%s:%s", src, tag), fmt.Sprintf("%s:%s", tgt, tag), action); err != nil {
+		if err := opts.processImage(ctx, s, fmt.Sprintf("%s:%s", src, tag), fmt.Sprintf("%s:%s", tgt, tag), action, stats); err != nil {
 			errs = append(errs, err)
 			if opts.abortOnErr {
 				break
 			}
 		}
 	}
+	stats.Repositories++
 	return errors.Join(errs...)
 }
 
-func (opts *rootOpts) processImage(ctx context.Context, s ConfigSync, src, tgt string, action actionType) error {
+func (opts *rootOpts) processImage(ctx context.Context, s ConfigSync, src, tgt string, action actionType, stats *processStats) error {
 	sRef, err := ref.New(src)
 	if err != nil {
 		opts.log.Error("Failed parsing source",
@@ -651,7 +665,7 @@ func (opts *rootOpts) processImage(ctx context.Context, s ConfigSync, src, tgt s
 			slog.String("error", err.Error()))
 		return err
 	}
-	err = opts.processRef(ctx, s, sRef, tRef, action)
+	err = opts.processRef(ctx, s, sRef, tRef, action, stats)
 	if err != nil {
 		opts.log.Error("Failed to sync",
 			slog.String("target", tRef.CommonName()),
@@ -663,11 +677,31 @@ func (opts *rootOpts) processImage(ctx context.Context, s ConfigSync, src, tgt s
 			slog.String("ref", tRef.CommonName()),
 			slog.String("error", err.Error()))
 	}
+	stats.Images++
 	return err
 }
 
 // process a sync step
-func (opts *rootOpts) processRef(ctx context.Context, s ConfigSync, src, tgt ref.Ref, action actionType) error {
+func (opts *rootOpts) processRef(ctx context.Context, s ConfigSync, src, tgt ref.Ref, action actionType, stats *processStats) error {
+	var cbMutex sync.Mutex
+	cb := func(kind types.CallbackKind, instance string, state types.CallbackState, cur, total int64) {
+		switch state {
+		case types.CallbackSkipped:
+			cbMutex.Lock()
+			stats.SkippedBytes += total
+			cbMutex.Unlock()
+		case types.CallbackFinished:
+			cbMutex.Lock()
+			switch kind {
+			case types.CallbackManifest:
+				stats.Manifests++
+			case types.CallbackBlob:
+				stats.Blobs++
+			}
+			stats.Bytes += total
+			cbMutex.Unlock()
+		}
+	}
 	mSrc, err := opts.rc.ManifestHead(ctx, src, regclient.WithManifestRequireDigest())
 	if err != nil && errors.Is(err, errs.ErrUnsupportedAPI) {
 		mSrc, err = opts.rc.ManifestGet(ctx, src)
@@ -839,10 +873,13 @@ func (opts *rootOpts) processRef(ctx context.Context, s ConfigSync, src, tgt ref
 		}
 		defer opts.rc.Close(ctx, backupRef)
 		// run copy from tgt ref to backup ref
-		opts.log.Info("Saving backup",
+		opts.log.Info("Image backup started",
 			slog.String("original", tgt.CommonName()),
 			slog.String("backup", backupRef.CommonName()))
-		err = opts.rc.ImageCopy(ctx, tgt, backupRef)
+		err = opts.rc.ImageCopy(ctx, tgt, backupRef, regclient.ImageWithCallback(cb))
+		opts.log.Info("Image backup finished",
+			slog.String("original", tgt.CommonName()),
+			slog.String("backup", backupRef.CommonName()))
 		if err != nil {
 			// Possible registry corruption with existing image, only warn and continue/overwrite
 			opts.log.Warn("Failed to backup existing image",
@@ -853,7 +890,7 @@ func (opts *rootOpts) processRef(ctx context.Context, s ConfigSync, src, tgt ref
 		}
 	}
 
-	rcOpts := []regclient.ImageOpts{}
+	rcOpts := []regclient.ImageOpts{regclient.ImageWithCallback(cb)}
 	if s.DigestTags != nil && *s.DigestTags {
 		rcOpts = append(rcOpts, regclient.ImageWithDigestTags())
 	}
@@ -908,7 +945,7 @@ func (opts *rootOpts) processRef(ctx context.Context, s ConfigSync, src, tgt ref
 	}
 
 	// Copy the image
-	opts.log.Debug("Image sync running",
+	opts.log.Debug("Image copy started",
 		slog.String("source", src.CommonName()),
 		slog.String("target", tgt.CommonName()))
 	err = opts.rc.ImageCopy(ctx, src, tgt, rcOpts...)
@@ -919,6 +956,9 @@ func (opts *rootOpts) processRef(ctx context.Context, s ConfigSync, src, tgt ref
 			slog.String("error", err.Error()))
 		return err
 	}
+	opts.log.Debug("Image copy finished",
+		slog.String("source", src.CommonName()),
+		slog.String("target", tgt.CommonName()))
 	return nil
 }
 
