@@ -1,6 +1,6 @@
 # Release Notes
 
-## Release v0.12.1-rc1
+## Release v0.12.1-rc2
 
 Security:
 
