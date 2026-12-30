@@ -21,11 +21,15 @@ import (
 	"time"
 )
 
-const EpocEnv = "SOURCE_DATE_EPOC"
+const (
+	EpocEnv       = "SOURCE_DATE_EPOCH"
+	legacyEpocEnv = "SOURCE_DATE_EPOC"
+)
 
 var errInvalidEpoc = errors.New("invalid epoc var")
 
-// TimeNow returns the current time or SOURCE_DATE_EPOC if that is set.
+// TimeNow returns the current time or the time from SOURCE_DATE_EPOCH if that is set.
+// The legacy SOURCE_DATE_EPOC variable is used as a fallback.
 func TimeNow() time.Time {
 	now, err := TimeEpocEnv()
 	if err == nil {
@@ -34,10 +38,14 @@ func TimeNow() time.Time {
 	return time.Now().UTC()
 }
 
-// TimeEpocEnv returns the time parsed by SOURCE_DATE_EPOC.
+// TimeEpocEnv returns the time parsed by SOURCE_DATE_EPOCH, falling back to
+// the legacy SOURCE_DATE_EPOC variable when SOURCE_DATE_EPOCH is unset.
 // This should be used to override any timestamps that should be reproducible.
 func TimeEpocEnv() (time.Time, error) {
 	sec := os.Getenv(EpocEnv)
+	if sec == "" {
+		sec = os.Getenv(legacyEpocEnv)
+	}
 	if sec == "" {
 		return time.Time{}, errInvalidEpoc
 	}

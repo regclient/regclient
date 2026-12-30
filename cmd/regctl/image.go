@@ -362,7 +362,9 @@ func newImageModCmd(rOpts *rootOpts) *cobra.Command {
   after=${time_in_rfc3339}: adjust any time after this
   base-ref=${image}: image to lookup base layers, which are skipped
   base-layers=${count}: number of layers to skip changing (from the base image)
-  Note: set or from-label is required in the time options`,
+  Note: set or from-label is required in the time options
+
+  Set SOURCE_DATE_EPOCH to override the timestamp used in new history entries.`,
 		Example: `
 # add an annotation to all images, replacing the v1 tag with the new image
 regctl image mod registry.example.org/repo:v1 \
