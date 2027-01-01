@@ -16,6 +16,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -63,6 +64,23 @@ func TestBlob(t *testing.T) {
 		}
 		if out != "A" {
 			t.Errorf("unexpected blob get-file output, expected A, received %s", out)
+		}
+		// read a file from a blob into a local file
+		dir := t.TempDir()
+		outFile := filepath.Join(dir, "output.txt")
+		out, err = cobraTest(t, nil, "blob", "get-file", repo, digBaseA, "base.txt", outFile)
+		if err != nil {
+			t.Errorf("failed to blob get-file: %v", err)
+		}
+		if out != "" {
+			t.Errorf("unexpected blob get-file output, expected nothing, received %s", out)
+		}
+		outBody, err := os.ReadFile(outFile)
+		if err != nil {
+			t.Errorf("failed to read generated file: %v", err)
+		}
+		if !bytes.Equal(outBody, []byte("A\n")) {
+			t.Errorf("unexpected blob get-file output to a file, expected A, received %s", outBody)
 		}
 	})
 
