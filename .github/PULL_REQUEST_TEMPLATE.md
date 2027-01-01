@@ -22,6 +22,18 @@ See [DCO missing](https://github.com/src-d/guide/blob/master/developer-community
 
 <!-- If the release changelog should have an entry for this, include it here -->
 
+### Disclosures
+
+<!--
+Provide the following:
+
+- How you are currently using the regclient project
+- How this affects your ability to use regclient and any business impact it is causing
+- If you are a sponsor of the project maintainer
+- If you are maintaining a public fork with this change for others to use
+- Any AI tooling used in this PR
+-->
+
 ### Please verify and check that the pull request fulfills the following requirements
 
 <!-- Mark the following with an [X] to verify they are included -->

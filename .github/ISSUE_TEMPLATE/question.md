@@ -33,6 +33,17 @@ Please include:
 - Host platform:
 - Registry description:
 
+### Disclosures
+
+<!--
+Provide the following:
+
+- How you are currently using the regclient project
+- How this issue affects your ability to use regclient and any business impact it is causing
+- If you are a sponsor of the project maintainer
+- Any AI tooling used to in making this request
+-->
+
 ### Anything else
 
 <!--
