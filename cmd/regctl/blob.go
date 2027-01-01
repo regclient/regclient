@@ -535,6 +535,20 @@ func (opts *blopOpts) runBlobGetFile(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	var w io.Writer
+	if len(args) < 4 {
+		w = cmd.OutOrStdout()
+	} else {
+		fh, err := os.Create(args[3])
+		if err != nil {
+			return err
+		}
+		defer fh.Close()
+		w = fh
+	}
+	if opts.format == "" {
+		_, err = io.Copy(w, rdr)
+	}
 	if opts.format != "" {
 		data := struct {
 			Header *tar.Header
@@ -543,18 +557,8 @@ func (opts *blopOpts) runBlobGetFile(cmd *cobra.Command, args []string) error {
 			Header: th,
 			Reader: rdr,
 		}
-		return template.Writer(cmd.OutOrStdout(), opts.format, data)
+		err = template.Writer(w, opts.format, data)
 	}
-	var w io.Writer
-	if len(args) < 4 {
-		w = cmd.OutOrStdout()
-	} else {
-		w, err = os.Create(args[3])
-		if err != nil {
-			return err
-		}
-	}
-	_, err = io.Copy(w, rdr)
 	if err != nil {
 		return err
 	}
